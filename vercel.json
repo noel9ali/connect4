@@ -7,6 +7,10 @@
   "rewrites": [
     { "source": "/api/:route", "destination": "/api?route=:route" }
   ],
+  "crons": [
+    { "path": "/api/keep-alive?slot=am", "schedule": "0 9 * * *" },
+    { "path": "/api/keep-alive?slot=pm", "schedule": "0 21 * * *" }
+  ],
   "functions": {
     "api/index.go": { "maxDuration": 30, "memory": 1024 }
   }

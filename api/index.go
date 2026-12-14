@@ -113,6 +113,36 @@ func bookMove(p c4.Pos) (col int, ok bool) {
 	return out[0].Col, true
 }
 
+// keepAlive reads one row of the opening book so the free-plan Supabase
+// project sees activity and is not paused. Called by the Vercel cron in vercel.json.
+func keepAlive(w http.ResponseWriter) {
+	base, key := os.Getenv("SUPABASE_URL"), os.Getenv("SUPABASE_ANON_KEY")
+	if base == "" || key == "" {
+		fail(w, 500, "Supabase not configured")
+		return
+	}
+	req, err := http.NewRequest("GET", base+"/rest/v1/book?select=player,mask,col&limit=1", nil)
+	if err != nil {
+		fail(w, 500, "bad request")
+		return
+	}
+	req.Header.Set("apikey", key)
+	req.Header.Set("Authorization", "Bearer "+key)
+	resp, err := (&http.Client{Timeout: 10 * time.Second}).Do(req)
+	if err != nil {
+		fail(w, 502, "Supabase unreachable")
+		return
+	}
+	defer resp.Body.Close()
+	var rows []map[string]any
+	if resp.StatusCode != http.StatusOK ||
+		json.NewDecoder(io.LimitReader(resp.Body, 4096)).Decode(&rows) != nil || len(rows) == 0 {
+		fail(w, 502, fmt.Sprintf("Supabase returned %d", resp.StatusCode))
+		return
+	}
+	write(w, 200, map[string]any{"ok": true, "move": rows[0]})
+}
+
 func botMove(p c4.Pos) int {
 	if p.Mask == 0 {
 		return firstMove
@@ -149,6 +179,8 @@ func Handler(w http.ResponseWriter, r *http.Request) {
 	switch r.URL.Query().Get("route") {
 	case "health":
 		write(w, 200, map[string]bool{"ok": true})
+	case "keep-alive":
+		keepAlive(w)
 	case "new-game":
 		if r.Method != http.MethodPost {
 			fail(w, 405, "POST required")
